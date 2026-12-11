@@ -579,15 +579,18 @@ app.get('/api/leaves', async (req, res) => {
               ) AS approver_name,
               COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
               COALESCE(
-                au.submitted_at,
-                CASE WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN l.last_update ELSE l.leave_save END
+                DATE_FORMAT(au.submitted_at, '%Y-%m-%d %H:%i:%s'),
+                CASE
+                  WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
+                  ELSE DATE_FORMAT(l.leave_save, '%Y-%m-%d')
+                END
               ) AS submitted_at,
               COALESCE(
-                au.approved_at,
+                DATE_FORMAT(au.approved_at, '%Y-%m-%d %H:%i:%s'),
                 CASE
                   WHEN l.allow_id IN (2, 3) AND l.leave_check_date IS NOT NULL
-                    THEN IF(DATE(l.last_update) = l.leave_check_date, l.last_update, l.leave_check_date)
-                  WHEN l.allow_id IN (2, 3) THEN l.last_update
+                    THEN IF(DATE(l.last_update) = l.leave_check_date, DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(l.leave_check_date, '%Y-%m-%d'))
+                  WHEN l.allow_id IN (2, 3) THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
                   ELSE NULL
                 END
               ) AS approved_at
@@ -646,15 +649,18 @@ async function getLeaveWithStats(id) {
             ) AS approver_name,
             COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
             COALESCE(
-              au.submitted_at,
-              CASE WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN l.last_update ELSE l.leave_save END
+              DATE_FORMAT(au.submitted_at, '%Y-%m-%d %H:%i:%s'),
+              CASE
+                WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
+                ELSE DATE_FORMAT(l.leave_save, '%Y-%m-%d')
+              END
             ) AS submitted_at,
             COALESCE(
-              au.approved_at,
+              DATE_FORMAT(au.approved_at, '%Y-%m-%d %H:%i:%s'),
               CASE
                 WHEN l.allow_id IN (2, 3) AND l.leave_check_date IS NOT NULL
-                  THEN IF(DATE(l.last_update) = l.leave_check_date, l.last_update, l.leave_check_date)
-                WHEN l.allow_id IN (2, 3) THEN l.last_update
+                  THEN IF(DATE(l.last_update) = l.leave_check_date, DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s'), DATE_FORMAT(l.leave_check_date, '%Y-%m-%d'))
+                WHEN l.allow_id IN (2, 3) THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
                 ELSE NULL
               END
             ) AS approved_at
