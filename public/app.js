@@ -468,11 +468,16 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
         : `${fmtThaiDate(r.leave_startdate)} - ${fmtThaiDate(r.leave_enddate)}`;
       const typeColor = isCancelled ? '#dc2626' : (r.graph_color || '#0d9488');
       const saveTimeTxt = fmtThaiDateTime(r.submitted_at || r.leave_save);
+      const updateTimeTxt = r.last_update_at && r.last_update_at !== r.submitted_at ? fmtThaiDateTime(r.last_update_at) : '';
+      const isPendingStatus = !r.allow_id || Number(r.allow_id) === 1 || Number(r.allow_id) === 0;
       const approverBlock = r.approver_name
         ? `<div style="font-weight:600;color:#0f172a;font-size:12.5px;">${esc(r.approver_name)}</div>`
           + (r.approver_position ? `<small style="color:#475569;display:block;">${esc(r.approver_position)}</small>` : '')
           + (r.approved_at ? `<small style="color:#059669;display:block;">อนุมัติ: ${fmtThaiDateTime(r.approved_at)}</small>` : '')
-        : `<small style="color:#94a3b8;">ยังไม่มีผู้อนุมัติ</small>`;
+        : isPendingStatus
+          ? `<small style="color:#d97706;font-weight:600;">${esc(statusText)}</small>`
+            + (r.head_name ? `<small style="color:#64748b;display:block;">หัวหน้า: ${esc(r.head_name)}</small>` : '')
+          : `<small style="color:#94a3b8;">-</small>`;
       return `
         <tr class="${isCancelled ? 'row-cancelled' : ''}">
           <td><strong>#${r.hrd_leave_id}</strong></td>
@@ -485,6 +490,7 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
           <td>
             ${approverBlock}
             <small style="color:#64748b;display:block;">บันทึก: ${saveTimeTxt}</small>
+            ${updateTimeTxt ? `<small style="color:#94a3b8;display:block;">อัปเดตฐานข้อมูล: ${updateTimeTxt}</small>` : ''}
           </td>
           <td style="white-space:nowrap">
             <button class="btn-soft btn-sm" onclick="openLeaveDetail(${r.hrd_leave_id})">ดูรายละเอียด</button>
@@ -527,8 +533,10 @@ async function openLeaveDetail(id) {
       <div><strong>ผู้รับมอบหมายงาน:</strong> ${esc(r.assigned_name || '-')}</div>
       <div><strong>เบอร์โทรติดต่อ:</strong> ${esc(r.leave_contact_tel || r.phone_number || '-')}</div>
       <div><strong>เวลาบันทึกใบลา:</strong> ${fmtThaiDateTime(r.submitted_at || r.leave_save)}</div>
+      <div><strong>เวลาอัปเดตฐานข้อมูล:</strong> ${r.last_update_at ? fmtThaiDateTime(r.last_update_at) : '-'}</div>
+      <div><strong>หัวหน้ากลุ่มงาน:</strong> ${esc(r.head_name || '-')}${r.head_position ? ` (${esc(r.head_position)})` : ''}</div>
       <div><strong>เวลาอนุมัติ / พิจารณา:</strong> ${r.approved_at ? fmtThaiDateTime(r.approved_at) : '-'}</div>
-      <div><strong>ผู้อนุมัติลา:</strong> ${esc(r.approver_name || '-')}</div>
+      <div><strong>ผู้อนุมัติลา:</strong> ${esc(r.approver_name || ((!r.allow_id || Number(r.allow_id) === 1 || Number(r.allow_id) === 0) ? statusText : '-'))}</div>
       <div><strong>ตำแหน่งผู้อนุมัติ:</strong> ${esc(r.approver_position || '-')}</div>
       <div style="grid-column:1/-1;"><strong>สถิติปีงบฯ ${r.year_name}:</strong> พักผ่อนใช้แล้ว ${stats.prevVacation} วัน | ป่วย ${stats.prevSick} วัน | กิจ ${stats.prevBusiness} วัน</div>
     </div>
@@ -1453,11 +1461,16 @@ async function loadAdminLeaves(page = 1) {
     const isCancelled = Number(r.allow_id) === 9;
     const statusText = isCancelled ? 'ยกเลิกใบลา' : (r.allow_name || 'รออนุมัติ');
     const saveTimeTxt = fmtThaiDateTime(r.submitted_at || r.leave_save);
+    const updateTimeTxt = r.last_update_at && r.last_update_at !== r.submitted_at ? fmtThaiDateTime(r.last_update_at) : '';
+    const isPendingStatus = !r.allow_id || Number(r.allow_id) === 1 || Number(r.allow_id) === 0;
     const approverHtml = r.approver_name
       ? `<strong>${esc(r.approver_name)}</strong>`
         + (r.approver_position ? `<br><small style="color:#475569">${esc(r.approver_position)}</small>` : '')
         + (r.approved_at ? `<br><small style="color:#059669">เวลา: ${fmtThaiDateTime(r.approved_at)}</small>` : '')
-      : '<small style="color:#94a3b8;">-</small>';
+      : isPendingStatus
+        ? `<small style="color:#d97706;font-weight:600;">${esc(statusText)}</small>`
+          + (r.head_name ? `<br><small style="color:#64748b">หัวหน้า: ${esc(r.head_name)}</small>` : '')
+        : '<small style="color:#94a3b8;">-</small>';
     return `
     <tr class="${isCancelled ? 'row-cancelled' : ''}">
       <td><strong>#${r.hrd_leave_id}</strong></td>
@@ -1465,7 +1478,7 @@ async function loadAdminLeaves(page = 1) {
       <td>${esc(r.hrd_leave_type_name)}</td>
       <td style="white-space:nowrap">${fmtThaiDate(r.leave_startdate)} - ${fmtThaiDate(r.leave_enddate)}</td>
       <td>${r.calc_days} วัน</td>
-      <td style="white-space:nowrap"><small>${saveTimeTxt}</small></td>
+      <td style="white-space:nowrap"><small>${saveTimeTxt}</small>${updateTimeTxt ? `<br><small style="color:#94a3b8;">อัปเดต: ${updateTimeTxt}</small>` : ''}</td>
       <td><span class="badge badge-${r.allow_id || 1}">${esc(statusText)}</span></td>
       <td>${approverHtml}</td>
       <td style="white-space:nowrap">

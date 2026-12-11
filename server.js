@@ -377,7 +377,7 @@ app.get('/api/leaves/stats', async (req, res) => {
 
     const [[totals]] = await pool.query(
       `SELECT COUNT(*) AS total,
-              SUM(CASE WHEN allow_id = 1 THEN 1 ELSE 0 END) AS pending,
+              SUM(CASE WHEN COALESCE(NULLIF(allow_id, 0), 1) = 1 THEN 1 ELSE 0 END) AS pending,
               SUM(CASE WHEN allow_id = 2 THEN 1 ELSE 0 END) AS approved,
               SUM(CASE WHEN allow_id = 3 THEN 1 ELSE 0 END) AS rejected,
               SUM(CASE WHEN allow_id = 9 THEN 1 ELSE 0 END) AS cancelled
@@ -401,7 +401,7 @@ app.get('/api/leaves/stats', async (req, res) => {
     const [[trainStats]] = await pool.query('SELECT COUNT(*) AS total_trains FROM hrd_train_data');
     const [[personStats]] = await pool.query('SELECT COUNT(*) AS total_persons FROM hrd_person');
     const [[pendingAll]] = await pool.query(
-      'SELECT COUNT(*) AS cnt FROM hrd_leave_data WHERE leave_startdate BETWEEN ? AND ? AND allow_id = 1',
+      'SELECT COUNT(*) AS cnt FROM hrd_leave_data WHERE leave_startdate BETWEEN ? AND ? AND COALESCE(NULLIF(allow_id, 0), 1) = 1',
       [fyStart, fyEnd]
     );
     let myTrains = 0;
@@ -468,8 +468,12 @@ function buildLeaveWhere(query, user) {
     params.push(Number(type_id));
   }
   if (allow_id) {
-    where.push('l.allow_id = ?');
-    params.push(Number(allow_id));
+    if (Number(allow_id) === 1) {
+      where.push('(l.allow_id = 1 OR l.allow_id IS NULL OR l.allow_id = 0)');
+    } else {
+      where.push('l.allow_id = ?');
+      params.push(Number(allow_id));
+    }
   }
   if (department_id) {
     where.push('COALESCE(NULLIF(l.department_id, 0), p.department_id) = ?');
@@ -567,10 +571,14 @@ app.get('/api/leaves', async (req, res) => {
     const [items] = await pool.query(
       `SELECT l.hrd_leave_id, l.person_id, l.hrd_leave_type_id, l.leave_startdate, l.leave_enddate,
               l.leave_day, l.leave_day_type, l.leave_because, l.leave_because_cancel,
-              l.allow_id, l.leave_save, l.leave_check, l.leave_check_doc, l.leave_check_date, l.last_update, l.year_name,
+              l.allow_id, DATE_FORMAT(l.leave_save, '%Y-%m-%d') AS leave_save,
+              l.leave_check, l.leave_check_doc, DATE_FORMAT(l.leave_check_date, '%Y-%m-%d') AS leave_check_date,
+              DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s') AS last_update_at, l.year_name,
               CONCAT(COALESCE(pn.prename_name,''), TRIM(p.fname), ' ', TRIM(p.lname)) AS full_name,
               pos.position_name, d.department_name, ds.department_sub_name,
-              lt.hrd_leave_type_name, lt.graph_color, a.allow_name, ldt.leave_day_type_name,
+              CONCAT(COALESCE(pnh.prename_name,''), TRIM(ph.fname), ' ', TRIM(ph.lname)) AS head_name,
+              COALESCE(posh.position_name, '') AS head_position,
+              lt.hrd_leave_type_name, lt.graph_color, COALESCE(a.allow_name, 'รออนุมัติ') AS allow_name, ldt.leave_day_type_name,
               COALESCE(au.approver_person_id, NULLIF(l.leave_check, 0)) AS approver_person_id,
               COALESCE(
                 NULLIF(au.approver_name, ''),
@@ -580,10 +588,7 @@ app.get('/api/leaves', async (req, res) => {
               COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
               COALESCE(
                 DATE_FORMAT(au.submitted_at, '%Y-%m-%d %H:%i:%s'),
-                CASE
-                  WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
-                  ELSE DATE_FORMAT(l.leave_save, '%Y-%m-%d')
-                END
+                DATE_FORMAT(l.leave_save, '%Y-%m-%d')
               ) AS submitted_at,
               COALESCE(
                 DATE_FORMAT(au.approved_at, '%Y-%m-%d %H:%i:%s'),
@@ -601,6 +606,9 @@ app.get('/api/leaves', async (req, res) => {
        LEFT JOIN hrd_position pos ON pos.position_id = COALESCE(NULLIF(l.position_id,0), p.position_id)
        LEFT JOIN hrd_department d ON d.department_id = COALESCE(NULLIF(l.department_id,0), p.department_id)
        LEFT JOIN hrd_department_sub ds ON ds.department_sub_id = COALESCE(NULLIF(l.department_sub_id,0), p.department_sub_id)
+       LEFT JOIN hrd_person ph ON ph.person_id = d.head_department
+       LEFT JOIN hrd_prename pnh ON pnh.prename_id = ph.prename_id
+       LEFT JOIN hrd_position posh ON posh.position_id = ph.position_id
        LEFT JOIN hrd_leave_type lt ON lt.hrd_leave_type_id = l.hrd_leave_type_id
        LEFT JOIN hrd_allow a ON a.allow_id = l.allow_id
        LEFT JOIN hrd_leave_day_type ldt ON ldt.leave_day_type_id = l.leave_day_type
@@ -639,8 +647,12 @@ async function getLeaveWithStats(id) {
             pos.position_name, d.department_name, ds.department_sub_name,
             lt.hrd_leave_type_name, a.allow_name,
             CONCAT(COALESCE(pnh.prename_name,''), TRIM(ph.fname), ' ', TRIM(ph.lname)) AS head_name,
+            COALESCE(posh.position_name, '') AS head_position,
             CONCAT(COALESCE(pna.prename_name,''), TRIM(pa.fname), ' ', TRIM(pa.lname)) AS assigned_name,
             CONCAT(COALESCE(pnc.prename_name,''), TRIM(pc.fname), ' ', TRIM(pc.lname)) AS checker_name,
+            DATE_FORMAT(l.leave_save, '%Y-%m-%d') AS leave_save,
+            DATE_FORMAT(l.leave_check_date, '%Y-%m-%d') AS leave_check_date,
+            DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s') AS last_update_at,
             COALESCE(au.approver_person_id, NULLIF(l.leave_check, 0)) AS approver_person_id,
             COALESCE(
               NULLIF(au.approver_name, ''),
@@ -650,10 +662,7 @@ async function getLeaveWithStats(id) {
             COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
             COALESCE(
               DATE_FORMAT(au.submitted_at, '%Y-%m-%d %H:%i:%s'),
-              CASE
-                WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN DATE_FORMAT(l.last_update, '%Y-%m-%d %H:%i:%s')
-                ELSE DATE_FORMAT(l.leave_save, '%Y-%m-%d')
-              END
+              DATE_FORMAT(l.leave_save, '%Y-%m-%d')
             ) AS submitted_at,
             COALESCE(
               DATE_FORMAT(au.approved_at, '%Y-%m-%d %H:%i:%s'),
@@ -675,6 +684,7 @@ async function getLeaveWithStats(id) {
      LEFT JOIN hrd_allow a ON a.allow_id = l.allow_id
      LEFT JOIN hrd_person ph ON ph.person_id = d.head_department
      LEFT JOIN hrd_prename pnh ON pnh.prename_id = ph.prename_id
+     LEFT JOIN hrd_position posh ON posh.position_id = ph.position_id
      LEFT JOIN hrd_person pa ON pa.person_id = l.leave_assigned_person_id
      LEFT JOIN hrd_prename pna ON pna.prename_id = pa.prename_id
      LEFT JOIN hrd_person pc ON pc.person_id = COALESCE(NULLIF(au.approver_person_id, 0), NULLIF(l.leave_check, 0))
