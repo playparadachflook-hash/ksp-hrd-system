@@ -115,7 +115,7 @@ function drawFooterTimestamp(doc) {
   });
 }
 
-function drawSupervisorAndOrder(doc, supY, ordY, headName, deptName, allowId, supLabel = 'ความเห็นของผู้บังคับบัญชา', orderInfo = {}) {
+function drawSupervisorAndOrder(doc, supY, ordY, headName, deptName, allowId, supLabel = 'ความเห็นของผู้บังคับบัญชา') {
   doc.font('ThaiBold').fontSize(15).text(supLabel, 325, supY, { width: 220, align: 'center', lineBreak: false });
   doc.font('Thai').fontSize(15);
   doc.text('......................................................................', 325, supY + 22, { width: 225, lineBreak: false });
@@ -131,19 +131,9 @@ function drawSupervisorAndOrder(doc, supY, ordY, headName, deptName, allowId, su
   drawCheckbox(doc, 416, ordY + 24, allowId === 3, 12);
   doc.text('ไม่อนุญาต', 434, ordY + 20, { lineBreak: false });
 
-  const approverName = String(orderInfo.approverName || '').trim();
-  const approverPos = String(orderInfo.approverPosition || '').trim();
-  const approvedAt = orderInfo.approvedAt ? fmtThaiFullDate(orderInfo.approvedAt) : '';
-
-  doc.text('ลงชื่อ....................................................', 325, ordY + 50, { width: 225, lineBreak: false });
-  if (approverName) {
-    doc.text(`( ${approverName} )`, 310, ordY + 72, { width: 245, align: 'center', lineBreak: false });
-    doc.text(approverPos || 'ผู้อำนวยการโรงพยาบาลโคกศรีสุพรรณ', 300, ordY + 91, { width: 265, align: 'center', lineBreak: false });
-    doc.text(approvedAt || 'วันที่........../........................../............', 310, ordY + 111, { width: 245, align: 'center', lineBreak: false });
-  } else {
-    doc.text('( ผู้อำนวยการโรงพยาบาลโคกศรีสุพรรณ )', 310, ordY + 82, { width: 245, align: 'center', lineBreak: false });
-    doc.text('วันที่........../........................../............', 325, ordY + 106, { width: 225, lineBreak: false });
-  }
+  doc.text('ลงชื่อ....................................................', 325, ordY + 52, { width: 225, lineBreak: false });
+  doc.text('( ผู้อำนวยการโรงพยาบาลโคกศรีสุพรรณ )', 310, ordY + 82, { width: 245, align: 'center', lineBreak: false });
+  doc.text('วันที่........../........................../............', 325, ordY + 106, { width: 225, lineBreak: false });
 }
 
 /**
@@ -172,11 +162,6 @@ function generateLeavePdf(leave, stats, res, isDownload = false) {
   const headName = (leave.head_name || '').trim() || '........................................';
   const assignedName = (leave.assigned_name || '').trim() || '........................................';
   const allowId = Number(leave.allow_id || 1);
-  const orderInfo = {
-    approverName: leave.approver_name || '',
-    approverPosition: leave.approver_position || '',
-    approvedAt: leave.approved_at || leave.leave_check_date || '',
-  };
 
   if (typeId === 5) {
     // ==================== แบบใบลาพักผ่อน ====================
@@ -249,7 +234,7 @@ function generateLeavePdf(leave, stats, res, isDownload = false) {
     doc.text('ลงชื่อ....................................................', 325, midY + 26, { width: 220, align: 'center' });
     doc.text(`( ${fullName} )`, 325, midY + 48, { width: 220, align: 'center' });
 
-    drawSupervisorAndOrder(doc, midY + 78, midY + 236, headName, leave.department_name, allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )', orderInfo);
+    drawSupervisorAndOrder(doc, midY + 78, midY + 236, headName, leave.department_name, allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )');
 
     const chkY = midY + 144;
     doc.font('Thai').fontSize(15).text('ลงชื่อ......................................ผู้ตรวจสอบ', 48, chkY);
@@ -299,7 +284,7 @@ function generateLeavePdf(leave, stats, res, isDownload = false) {
     doc.text('ลงชื่อ....................................................', 325, sigY + 36, { width: 220, align: 'center' });
     doc.text(`( ${fullName} )`, 325, sigY + 56, { width: 220, align: 'center' });
 
-    drawSupervisorAndOrder(doc, sigY + 86, sigY + 244, headName, leave.department_name, allowId === 9 ? 2 : allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )', orderInfo);
+    drawSupervisorAndOrder(doc, sigY + 86, sigY + 244, headName, leave.department_name, allowId === 9 ? 2 : allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )');
     drawFooterTimestamp(doc);
     return sendPdf(doc, `leave-cancel-${leave.hrd_leave_id}.pdf`, res, isDownload);
   }
@@ -427,7 +412,7 @@ function generateLeavePdf(leave, stats, res, isDownload = false) {
   doc.text('วันที่........./........................../............', 48, chkY + 52);
 
   // Supervisor (ขัันต้น) + Director Order (Right)
-  drawSupervisorAndOrder(doc, midY + 62, midY + 220, headName, leave.department_name, allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )', orderInfo);
+  drawSupervisorAndOrder(doc, midY + 62, midY + 220, headName, leave.department_name, allowId, 'ความเห็นของผู้บังคับบัญชา( ขั้นต้น )');
 
   drawFooterTimestamp(doc);
   return sendPdf(doc, `leave-${leave.hrd_leave_id}.pdf`, res, isDownload);
