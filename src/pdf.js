@@ -131,9 +131,11 @@ function drawSupervisorAndOrder(doc, supY, ordY, headName, deptName, allowId, su
   drawCheckbox(doc, 416, ordY + 24, allowId === 3, 12);
   doc.text('ไม่อนุญาต', 434, ordY + 20, { lineBreak: false });
 
-  doc.text('ลงชื่อ....................................................', 325, ordY + 52, { width: 225, lineBreak: false });
-  doc.text('( ผู้อำนวยการโรงพยาบาลโคกศรีสุพรรณ )', 310, ordY + 82, { width: 245, align: 'center', lineBreak: false });
-  doc.text('วันที่........../........................../............', 325, ordY + 106, { width: 225, lineBreak: false });
+  doc.text('ลงชื่อ....................................................', 325, ordY + 50, { width: 225, lineBreak: false });
+  doc.text('( นางณัฐปภัสร์ นวัตชัยศิริกุล )', 300, ordY + 72, { width: 265, align: 'center', lineBreak: false });
+  doc.font('Thai').fontSize(14).text('นายแพทย์ชำนาญการพิเศษ รักษาการในตำแหน่ง', 295, ordY + 91, { width: 275, align: 'center', lineBreak: false });
+  doc.font('Thai').fontSize(14).text('ผู้อำนวยการโรงพยาบาลโคกศรีสุพรรณ', 295, ordY + 109, { width: 275, align: 'center', lineBreak: false });
+  doc.font('Thai').fontSize(15).text('วันที่........../........................../............', 325, ordY + 130, { width: 225, lineBreak: false });
 }
 
 /**
