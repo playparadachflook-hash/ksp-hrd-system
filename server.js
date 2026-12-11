@@ -567,11 +567,32 @@ app.get('/api/leaves', async (req, res) => {
     const [items] = await pool.query(
       `SELECT l.hrd_leave_id, l.person_id, l.hrd_leave_type_id, l.leave_startdate, l.leave_enddate,
               l.leave_day, l.leave_day_type, l.leave_because, l.leave_because_cancel,
-              l.allow_id, l.leave_save, l.leave_check_doc, l.year_name,
+              l.allow_id, l.leave_save, l.leave_check, l.leave_check_doc, l.leave_check_date, l.last_update, l.year_name,
               CONCAT(COALESCE(pn.prename_name,''), TRIM(p.fname), ' ', TRIM(p.lname)) AS full_name,
               pos.position_name, d.department_name, ds.department_sub_name,
-              lt.hrd_leave_type_name, lt.graph_color, a.allow_name, ldt.leave_day_type_name
+              lt.hrd_leave_type_name, lt.graph_color, a.allow_name, ldt.leave_day_type_name,
+              COALESCE(au.approver_person_id, NULLIF(l.leave_check, 0)) AS approver_person_id,
+              COALESCE(
+                NULLIF(au.approver_name, ''),
+                NULLIF(TRIM(CONCAT(COALESCE(pnc.prename_name,''), TRIM(pc.fname), ' ', TRIM(pc.lname))), ''),
+                ''
+              ) AS approver_name,
+              COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
+              COALESCE(
+                au.submitted_at,
+                CASE WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN l.last_update ELSE l.leave_save END
+              ) AS submitted_at,
+              COALESCE(
+                au.approved_at,
+                CASE
+                  WHEN l.allow_id IN (2, 3) AND l.leave_check_date IS NOT NULL
+                    THEN IF(DATE(l.last_update) = l.leave_check_date, l.last_update, l.leave_check_date)
+                  WHEN l.allow_id IN (2, 3) THEN l.last_update
+                  ELSE NULL
+                END
+              ) AS approved_at
        FROM hrd_leave_data l
+       LEFT JOIN hrd_leave_audit au ON au.hrd_leave_id = l.hrd_leave_id
        LEFT JOIN hrd_person p ON p.person_id = l.person_id
        LEFT JOIN hrd_prename pn ON pn.prename_id = p.prename_id
        LEFT JOIN hrd_position pos ON pos.position_id = COALESCE(NULLIF(l.position_id,0), p.position_id)
@@ -580,6 +601,9 @@ app.get('/api/leaves', async (req, res) => {
        LEFT JOIN hrd_leave_type lt ON lt.hrd_leave_type_id = l.hrd_leave_type_id
        LEFT JOIN hrd_allow a ON a.allow_id = l.allow_id
        LEFT JOIN hrd_leave_day_type ldt ON ldt.leave_day_type_id = l.leave_day_type
+       LEFT JOIN hrd_person pc ON pc.person_id = COALESCE(NULLIF(au.approver_person_id, 0), NULLIF(l.leave_check, 0))
+       LEFT JOIN hrd_prename pnc ON pnc.prename_id = pc.prename_id
+       LEFT JOIN hrd_position posc ON posc.position_id = pc.position_id
        ${whereSql}
        ORDER BY l.hrd_leave_id DESC
        LIMIT ? OFFSET ?`,
@@ -613,8 +637,29 @@ async function getLeaveWithStats(id) {
             lt.hrd_leave_type_name, a.allow_name,
             CONCAT(COALESCE(pnh.prename_name,''), TRIM(ph.fname), ' ', TRIM(ph.lname)) AS head_name,
             CONCAT(COALESCE(pna.prename_name,''), TRIM(pa.fname), ' ', TRIM(pa.lname)) AS assigned_name,
-            CONCAT(COALESCE(pnc.prename_name,''), TRIM(pc.fname), ' ', TRIM(pc.lname)) AS checker_name
+            CONCAT(COALESCE(pnc.prename_name,''), TRIM(pc.fname), ' ', TRIM(pc.lname)) AS checker_name,
+            COALESCE(au.approver_person_id, NULLIF(l.leave_check, 0)) AS approver_person_id,
+            COALESCE(
+              NULLIF(au.approver_name, ''),
+              NULLIF(TRIM(CONCAT(COALESCE(pnc.prename_name,''), TRIM(pc.fname), ' ', TRIM(pc.lname))), ''),
+              ''
+            ) AS approver_name,
+            COALESCE(NULLIF(au.approver_position, ''), COALESCE(posc.position_name, ''), '') AS approver_position,
+            COALESCE(
+              au.submitted_at,
+              CASE WHEN l.allow_id = 1 AND DATE(l.last_update) = l.leave_save THEN l.last_update ELSE l.leave_save END
+            ) AS submitted_at,
+            COALESCE(
+              au.approved_at,
+              CASE
+                WHEN l.allow_id IN (2, 3) AND l.leave_check_date IS NOT NULL
+                  THEN IF(DATE(l.last_update) = l.leave_check_date, l.last_update, l.leave_check_date)
+                WHEN l.allow_id IN (2, 3) THEN l.last_update
+                ELSE NULL
+              END
+            ) AS approved_at
      FROM hrd_leave_data l
+     LEFT JOIN hrd_leave_audit au ON au.hrd_leave_id = l.hrd_leave_id
      LEFT JOIN hrd_person p ON p.person_id = l.person_id
      LEFT JOIN hrd_prename pn ON pn.prename_id = p.prename_id
      LEFT JOIN hrd_position pos ON pos.position_id = COALESCE(NULLIF(l.position_id,0), p.position_id)
@@ -626,8 +671,9 @@ async function getLeaveWithStats(id) {
      LEFT JOIN hrd_prename pnh ON pnh.prename_id = ph.prename_id
      LEFT JOIN hrd_person pa ON pa.person_id = l.leave_assigned_person_id
      LEFT JOIN hrd_prename pna ON pna.prename_id = pa.prename_id
-     LEFT JOIN hrd_person pc ON pc.person_id = l.leave_check
+     LEFT JOIN hrd_person pc ON pc.person_id = COALESCE(NULLIF(au.approver_person_id, 0), NULLIF(l.leave_check, 0))
      LEFT JOIN hrd_prename pnc ON pnc.prename_id = pc.prename_id
+     LEFT JOIN hrd_position posc ON posc.position_id = pc.position_id
      WHERE l.hrd_leave_id = ?
      LIMIT 1`,
     [Number(id)]
@@ -748,6 +794,14 @@ app.post('/api/leaves', requireAuth, async (req, res) => {
         fy,
       ]
     );
+    await pool.query(
+      `INSERT INTO hrd_leave_audit (hrd_leave_id, submitted_at, submitted_by)
+       VALUES (?, NOW(), ?)
+       ON DUPLICATE KEY UPDATE
+         submitted_at = COALESCE(submitted_at, NOW()),
+         submitted_by = COALESCE(submitted_by, VALUES(submitted_by))`,
+      [result.insertId, req.session.user.person_id]
+    );
     res.json({ ok: true, id: result.insertId });
   } catch (err) {
     console.error('POST /api/leaves error:', err);
@@ -797,14 +851,57 @@ app.put('/api/leaves/:id', requireAuth, async (req, res) => {
 app.patch('/api/leaves/:id/approve', requireAdmin, async (req, res) => {
   try {
     const id = Number(req.params.id);
-    const { allow_id, leave_check_doc } = req.body;
+    const { allow_id, leave_check_doc } = req.body || {};
+    const customName = String(req.body?.approver_name || '').trim();
+    const customPos = String(req.body?.approver_position || '').trim();
+    const reqApproverId = Number(req.body?.approver_person_id || 0);
+
+    let approverPersonId = reqApproverId > 0 ? reqApproverId : (!customName ? Number(req.session.user.person_id) : null);
+    let approverName = customName;
+    let approverPosition = customPos;
+
+    if (approverPersonId && (!approverName || !approverPosition)) {
+      const [apRows] = await pool.query(
+        `SELECT p.person_id,
+                CONCAT(COALESCE(pn.prename_name,''), TRIM(p.fname), ' ', TRIM(p.lname)) AS full_name,
+                COALESCE(pos.position_name, '') AS position_name
+         FROM hrd_person p
+         LEFT JOIN hrd_prename pn ON pn.prename_id = p.prename_id
+         LEFT JOIN hrd_position pos ON pos.position_id = p.position_id
+         WHERE p.person_id = ? LIMIT 1`,
+        [approverPersonId]
+      );
+      if (apRows.length) {
+        if (!approverName) approverName = String(apRows[0].full_name || '').trim();
+        if (!approverPosition) approverPosition = String(apRows[0].position_name || '').trim();
+      }
+    }
+    if (!approverName) approverName = String(req.session.user.fullName || req.session.user.username || '').trim();
+    if (!approverPosition && approverPersonId === Number(req.session.user.person_id)) {
+      approverPosition = String(req.session.user.position_name || '').trim();
+    }
+
+    const legacyCheckerId = approverPersonId || Number(req.session.user.person_id);
     await pool.query(
       `UPDATE hrd_leave_data
        SET allow_id = ?, leave_check = ?, leave_check_doc = ?, leave_check_date = CURDATE()
        WHERE hrd_leave_id = ?`,
-      [Number(allow_id || 2), req.session.user.person_id, leave_check_doc === 'Y' ? 'Y' : 'N', id]
+      [Number(allow_id || 2), legacyCheckerId, leave_check_doc === 'Y' ? 'Y' : 'N', id]
     );
-    res.json({ ok: true });
+
+    await pool.query(
+      `INSERT INTO hrd_leave_audit (hrd_leave_id, submitted_at, approver_person_id, approver_name, approver_position, approved_at)
+       SELECT l.hrd_leave_id, COALESCE(l.last_update, l.leave_save), ?, ?, ?, NOW()
+       FROM hrd_leave_data l WHERE l.hrd_leave_id = ?
+       ON DUPLICATE KEY UPDATE
+         approver_person_id = VALUES(approver_person_id),
+         approver_name = VALUES(approver_name),
+         approver_position = VALUES(approver_position),
+         approved_at = NOW()`,
+      [approverPersonId, approverName, approverPosition, id]
+    );
+
+    res.json({ ok: true, approver_person_id: approverPersonId, approver_name: approverName, approver_position: approverPosition });
   } catch (err) {
     res.status(500).json({ error: err.message });
   }
@@ -841,6 +938,26 @@ app.delete('/api/leaves/:id', requireAdmin, async (req, res) => {
     res.status(500).json({ error: err.message });
   }
 });
+
+// ==================== LEAVE AUDIT SCHEMA ====================
+(async function ensureLeaveAuditSchema() {
+  try {
+    await pool.query(`
+      CREATE TABLE IF NOT EXISTS hrd_leave_audit (
+        hrd_leave_id INT NOT NULL PRIMARY KEY,
+        submitted_at DATETIME NULL,
+        submitted_by INT NULL,
+        approver_person_id INT NULL,
+        approver_name VARCHAR(255) DEFAULT '',
+        approver_position VARCHAR(255) DEFAULT '',
+        approved_at DATETIME NULL,
+        updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+      ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4
+    `);
+  } catch (err) {
+    console.warn('ensureLeaveAuditSchema skipped:', err.message);
+  }
+})();
 
 // ==================== TRAINING DATA ====================
 (async function ensureTrainSchema() {

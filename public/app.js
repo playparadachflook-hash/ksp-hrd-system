@@ -33,6 +33,24 @@ function fmtThaiDate(iso) {
   return `${Number(p[2])} ${THAI_MONTHS[Number(p[1]) - 1] || p[1]} ${String(Number(p[0]) + 543).slice(-2)}`;
 }
 
+function fmtThaiDateTime(val) {
+  if (!val || String(val).startsWith('0000')) return '-';
+  const s = String(val).trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(s)) return fmtThaiDate(s);
+  if (/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}/.test(s)) {
+    return `${fmtThaiDate(s.slice(0, 10))} ${s.slice(11, 16)} น.`;
+  }
+  const dt = new Date(s);
+  if (!Number.isNaN(dt.getTime())) {
+    const bkk = new Date(dt.toLocaleString('en-US', { timeZone: 'Asia/Bangkok' }));
+    const y2 = String(bkk.getFullYear() + 543).slice(-2);
+    const hh = String(bkk.getHours()).padStart(2, '0');
+    const mm = String(bkk.getMinutes()).padStart(2, '0');
+    return `${bkk.getDate()} ${THAI_MONTHS[bkk.getMonth()] || ''} ${y2} ${hh}:${mm} น.`;
+  }
+  return fmtThaiDate(s);
+}
+
 async function api(url, opts = {}) {
   const res = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
@@ -93,6 +111,7 @@ function renderAuth() {
     if (!document.getElementById('fLeaveId').value) {
       document.getElementById('fContactTel').value = state.user.phone_number || '';
     }
+    syncDefaultAdminApprover();
   } else {
     box.innerHTML = `
       <div style="color:#cbd5e1;margin-bottom:8px;">ยังไม่ได้เข้าสู่ระบบ</div>
@@ -128,6 +147,8 @@ async function loadMaster() {
   fill('fAssignedId', m.persons, 'person_id', 'full_name', '-- ไม่ระบุ --');
   fill('fPersonId', m.persons, 'person_id', 'full_name', '-- ตัวเอง --');
   fill('hrdPersonSelect', m.persons, 'person_id', 'full_name', '-- ข้อมูลของฉัน --');
+  fill('adminApproverSelect', m.persons, 'person_id', 'full_name', '-- ผู้ใช้งานที่ล็อกอินอยู่ --');
+  syncDefaultAdminApprover();
 
   fill('trainTypeFilter', m.trainTypes, 'train_type_id', 'train_type_name', 'ทุกประเภทการอบรม');
   fill('tType', m.trainTypes, 'train_type_id', 'train_type_name', '-- เลือกประเภท --');
@@ -417,7 +438,7 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
   state.page = page;
   if (!state.user) {
     document.getElementById('leavesTbody').innerHTML =
-      '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">กรุณา <a href="#" onclick="openLoginModal();return false;">เข้าสู่ระบบ</a> เพื่อดูรายการใบลาของคุณ</td></tr>';
+      '<tr><td colspan="9" style="text-align:center;color:#64748b;padding:24px;">กรุณา <a href="#" onclick="openLoginModal();return false;">เข้าสู่ระบบ</a> เพื่อดูรายการใบลาของคุณ</td></tr>';
     document.getElementById('leavesPagination').innerHTML = '';
     return;
   }
@@ -435,7 +456,7 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
   const tbody = document.getElementById('leavesTbody');
 
   if (!data.items.length) {
-    tbody.innerHTML = '<tr><td colspan="8" style="text-align:center;color:#64748b;padding:24px;">ไม่พบรายการใบลา</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="9" style="text-align:center;color:#64748b;padding:24px;">ไม่พบรายการใบลา</td></tr>';
   } else {
     tbody.innerHTML = data.items.map((r) => {
       const isCancelled = Number(r.allow_id) === 9;
@@ -446,6 +467,12 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
         ? fmtThaiDate(r.leave_startdate)
         : `${fmtThaiDate(r.leave_startdate)} - ${fmtThaiDate(r.leave_enddate)}`;
       const typeColor = isCancelled ? '#dc2626' : (r.graph_color || '#0d9488');
+      const saveTimeTxt = fmtThaiDateTime(r.submitted_at || r.leave_save);
+      const approverBlock = r.approver_name
+        ? `<div style="font-weight:600;color:#0f172a;font-size:12.5px;">${esc(r.approver_name)}</div>`
+          + (r.approver_position ? `<small style="color:#475569;display:block;">${esc(r.approver_position)}</small>` : '')
+          + (r.approved_at ? `<small style="color:#059669;display:block;">อนุมัติ: ${fmtThaiDateTime(r.approved_at)}</small>` : '')
+        : `<small style="color:#94a3b8;">ยังไม่มีผู้อนุมัติ</small>`;
       return `
         <tr class="${isCancelled ? 'row-cancelled' : ''}">
           <td><strong>#${r.hrd_leave_id}</strong></td>
@@ -455,6 +482,10 @@ async function loadLeaves(page = 1, exactDate = '', forceMine = false) {
           <td style="white-space:nowrap">${dateTxt}</td>
           <td>${r.calc_days} วัน</td>
           <td><span class="badge badge-${r.allow_id || 1}">${esc(statusText)}</span></td>
+          <td>
+            ${approverBlock}
+            <small style="color:#64748b;display:block;">บันทึก: ${saveTimeTxt}</small>
+          </td>
           <td style="white-space:nowrap">
             <button class="btn-soft btn-sm" onclick="openLeaveDetail(${r.hrd_leave_id})">ดูรายละเอียด</button>
             ${canPrint ? `<button class="btn-aurora btn-sm" onclick="openPdfModal('แบบฟอร์มใบลา #${r.hrd_leave_id}', '/api/leaves/${r.hrd_leave_id}/pdf')">🖨️ PDF</button>` : ''}
@@ -495,6 +526,10 @@ async function openLeaveDetail(id) {
       <div style="grid-column:1/-1;"><strong>เหตุผล:</strong> ${esc(r.leave_because_cancel || r.leave_because || '-')}</div>
       <div><strong>ผู้รับมอบหมายงาน:</strong> ${esc(r.assigned_name || '-')}</div>
       <div><strong>เบอร์โทรติดต่อ:</strong> ${esc(r.leave_contact_tel || r.phone_number || '-')}</div>
+      <div><strong>เวลาบันทึกใบลา:</strong> ${fmtThaiDateTime(r.submitted_at || r.leave_save)}</div>
+      <div><strong>เวลาอนุมัติ / พิจารณา:</strong> ${r.approved_at ? fmtThaiDateTime(r.approved_at) : '-'}</div>
+      <div><strong>ผู้อนุมัติลา:</strong> ${esc(r.approver_name || '-')}</div>
+      <div><strong>ตำแหน่งผู้อนุมัติ:</strong> ${esc(r.approver_position || '-')}</div>
       <div style="grid-column:1/-1;"><strong>สถิติปีงบฯ ${r.year_name}:</strong> พักผ่อนใช้แล้ว ${stats.prevVacation} วัน | ป่วย ${stats.prevSick} วัน | กิจ ${stats.prevBusiness} วัน</div>
     </div>
   `;
@@ -1417,6 +1452,12 @@ async function loadAdminLeaves(page = 1) {
   document.getElementById('adminLeavesTbody').innerHTML = data.items.map((r) => {
     const isCancelled = Number(r.allow_id) === 9;
     const statusText = isCancelled ? 'ยกเลิกใบลา' : (r.allow_name || 'รออนุมัติ');
+    const saveTimeTxt = fmtThaiDateTime(r.submitted_at || r.leave_save);
+    const approverHtml = r.approver_name
+      ? `<strong>${esc(r.approver_name)}</strong>`
+        + (r.approver_position ? `<br><small style="color:#475569">${esc(r.approver_position)}</small>` : '')
+        + (r.approved_at ? `<br><small style="color:#059669">เวลา: ${fmtThaiDateTime(r.approved_at)}</small>` : '')
+      : '<small style="color:#94a3b8;">-</small>';
     return `
     <tr class="${isCancelled ? 'row-cancelled' : ''}">
       <td><strong>#${r.hrd_leave_id}</strong></td>
@@ -1424,7 +1465,9 @@ async function loadAdminLeaves(page = 1) {
       <td>${esc(r.hrd_leave_type_name)}</td>
       <td style="white-space:nowrap">${fmtThaiDate(r.leave_startdate)} - ${fmtThaiDate(r.leave_enddate)}</td>
       <td>${r.calc_days} วัน</td>
+      <td style="white-space:nowrap"><small>${saveTimeTxt}</small></td>
       <td><span class="badge badge-${r.allow_id || 1}">${esc(statusText)}</span></td>
+      <td>${approverHtml}</td>
       <td style="white-space:nowrap">
         <button class="btn-soft btn-sm" onclick="openLeaveDetail(${r.hrd_leave_id})">ดู</button>
         <button class="btn-aurora btn-sm" onclick="approveLeave(${r.hrd_leave_id}, 2)">✓ อนุญาต</button>
@@ -1434,7 +1477,7 @@ async function loadAdminLeaves(page = 1) {
       </td>
     </tr>
   `;
-  }).join('') || '<tr><td colspan="7" style="text-align:center;padding:20px;">ไม่มีรายการ</td></tr>';
+  }).join('') || '<tr><td colspan="9" style="text-align:center;padding:20px;">ไม่มีรายการ</td></tr>';
 
   document.getElementById('adminLeavesPag').innerHTML = `
     <div>ทั้งหมด ${data.total.toLocaleString()} รายการ</div>
@@ -1445,10 +1488,48 @@ async function loadAdminLeaves(page = 1) {
   `;
 }
 
+function syncDefaultAdminApprover() {
+  const sel = document.getElementById('adminApproverSelect');
+  const nameEl = document.getElementById('adminApproverName');
+  const posEl = document.getElementById('adminApproverPos');
+  if (!sel || !nameEl || !posEl || !state.user) return;
+  if (!sel.value && !nameEl.value.trim()) {
+    nameEl.value = state.user.fullName || '';
+    posEl.value = state.user.position_name || '';
+  }
+}
+
+function onAdminApproverSelectChange() {
+  const sel = document.getElementById('adminApproverSelect');
+  const nameEl = document.getElementById('adminApproverName');
+  const posEl = document.getElementById('adminApproverPos');
+  if (!sel || !nameEl || !posEl) return;
+  const pid = Number(sel.value || 0);
+  if (!pid) {
+    nameEl.value = state.user?.fullName || '';
+    posEl.value = state.user?.position_name || '';
+    return;
+  }
+  const person = (state.master?.persons || []).find((p) => Number(p.person_id) === pid);
+  if (person) {
+    nameEl.value = person.full_name || '';
+    posEl.value = person.position_name || '';
+  }
+}
+
 async function approveLeave(id, allowId) {
+  const approverPersonId = Number(document.getElementById('adminApproverSelect')?.value || 0) || undefined;
+  const approverName = document.getElementById('adminApproverName')?.value.trim() || '';
+  const approverPosition = document.getElementById('adminApproverPos')?.value.trim() || '';
   await api(`/api/leaves/${id}/approve`, {
     method: 'PATCH',
-    body: JSON.stringify({ allow_id: allowId, leave_check_doc: 'Y' }),
+    body: JSON.stringify({
+      allow_id: allowId,
+      leave_check_doc: 'Y',
+      approver_person_id: approverPersonId,
+      approver_name: approverName,
+      approver_position: approverPosition,
+    }),
   });
   loadAdminLeaves(state.adminPage);
   loadDashboardStats();

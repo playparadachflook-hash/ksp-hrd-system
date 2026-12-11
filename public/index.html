@@ -159,6 +159,7 @@
                     <th>วันที่ลา</th>
                     <th>จำนวนวัน</th>
                     <th>สถานะ</th>
+                    <th>ผู้อนุมัติ / เวลาบันทึก</th>
                     <th>จัดการ</th>
                   </tr>
                 </thead>
@@ -361,6 +362,14 @@
             <select id="adminFilterType" onchange="loadAdminLeaves(1)"><option value="">ทุกประเภทการลา</option></select>
             <button class="btn-soft" onclick="loadAdminLeaves(1)">ค้นหา</button>
           </div>
+          <div class="filter-bar" style="margin-bottom:14px;background:#f8fafc;padding:10px 12px;border-radius:12px;border:1px solid #e2e8f0;align-items:center;">
+            <span style="font-size:13px;font-weight:700;color:#0f172a;white-space:nowrap;">✍️ ผู้อนุมัติลา:</span>
+            <select id="adminApproverSelect" onchange="onAdminApproverSelectChange()" style="min-width:210px;">
+              <option value="">-- ผู้ใช้งานที่ล็อกอินอยู่ --</option>
+            </select>
+            <input type="text" id="adminApproverName" placeholder="ชื่อ-สกุล ผู้อนุมัติ..." style="min-width:190px;" />
+            <input type="text" id="adminApproverPos" placeholder="ตำแหน่งผู้อนุมัติ..." style="min-width:190px;" />
+          </div>
           <div class="table-wrap">
             <table>
               <thead>
@@ -370,7 +379,9 @@
                   <th>ประเภท</th>
                   <th>วันที่ลา</th>
                   <th>วัน</th>
+                  <th>เวลาบันทึก</th>
                   <th>สถานะ</th>
+                  <th>ผู้อนุมัติ / ตำแหน่ง</th>
                   <th>ดำเนินการ</th>
                 </tr>
               </thead>
